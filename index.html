@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>📚 Reading Challenge</title>
+  <style>
+    :root { --primary:#2980b9; --success:#27ae60; --bg:#f0f4f8; --card:#fff; --text:#2c3e50; --border:#bdc3c7; }
+    body { font-family: 'Segoe UI', system-ui, sans-serif; background:var(--bg); color:var(--text); margin:0; padding:20px; line-height:1.5; }
+    h1,h2,h3,h4 { margin-top:0; color:var(--primary); }
+    section { background:var(--card); border-radius:10px; box-shadow:0 4px 6px rgba(0,0,0,0.05); padding:20px; margin-bottom:24px; }
+    form { display:flex; flex-direction:column; gap:10px; }
+    label { font-weight:500; font-size:0.9em; }
+    input,select { padding:8px 10px; border:1px solid var(--border); border-radius:6px; font-size:14px; }
+    button { padding:10px 16px; background:var(--success); color:#fff; border:none; border-radius:6px; cursor:pointer; font-weight:600; transition:.2s; }
+    button:hover { background:#2ecc71; }
+    button.secondary { background:#7f8c8d; }
+    .book-card,.group-card { border:1px solid #eee; border-radius:8px; padding:12px; margin-bottom:10px; background:#fafafa; }
+    .book-actions,.group-actions { display:flex; gap:8px; margin-top:8px; }
+    .progress span { font-size:0.85em; color:#666; }
+    progress { width:100%; height:6px; margin-top:4px; }
+    .leaderboard-row { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px dashed #eee; }
+    .badge { display:inline-block; padding:2px 6px; border-radius:4px; font-size:0.75em; background:#e0e0e0; }
+    .badge.open { background:#d5f5e3; color:#196f3d; }
+    .badge.closed { background:#fadbd8; color:#922b21; }
+    [data-auth="user"] header { display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>📚 Reading Challenge</h1>
+  <p>Соревнование на объём прочитанных книг и страниц</p>
+</header>
+
+<!-- ГОСТЕВОЙ РЕЖИМ -->
+<div data-auth="guest">
+  <section>
+    <h2>📝 Регистрация</h2>
+    <form data-form="register">
+      <label>Имя: <input type="text" name="name" required></label>
+      <label>Класс/Группа: <input type="text" name="userClass" required></label>
+      <label>Email: <input type="email" name="email" required></label>
+      <label>Пароль: <input type="password" name="password" required minlength="6"></label>
+      <button type="submit">Зарегистрироваться</button>
+    </form>
+  </section>
+  <section>
+    <h2>🔑 Вход</h2>
+    <form data-form="login">
+      <label>Email: <input type="email" name="email" required></label>
+      <label>Пароль: <input type="password" name="password" required></label>
+      <button type="submit">Войти</button>
+    </form>
+  </section>
+</div>
+
+<!-- АВТОРИЗОВАННЫЙ РЕЖИМ -->
+<div data-auth="user" style="display:none;">
+  <header>
+    <h2>Привет, <span data-ui="userName">...</span>!</h2>
+    <button data-action="logout" class="secondary">Выйти</button>
+  </header>
+
+  <section>
+    <h3>📖 Добавить книгу</h3>
+    <form data-form="addBook">
+      <label>Название: <input type="text" name="title" required></label>
+      <label>Автор: <input type="text" name="author" required></label>
+      <label>Всего страниц: <input type="number" name="totalPages" required min="1"></label>
+      <label>Уже прочитано: <input type="number" name="pagesRead" value="0" min="0"></label>
+      <button type="submit">Добавить</button>
+    </form>
+  </section>
+
+  <section>
+    <h3>Мои книги</h3>
+    <div data-ui="booksList"><p style="color:#888;">Загрузка...</p></div>
+  </section>
+
+  <section>
+    <h3>👥 Группы</h3>
+    <form data-form="createGroup">
+      <label>Название: <input type="text" name="name" required></label>
+      <label>Тип:
+        <select name="type">
+          <option value="open">🌍 Открытая</option>
+          <option value="closed">🔒 Закрытая</option>
+        </select>
+      </label>
+      <button type="submit">Создать группу</button>
+    </form>
+    <hr style="border:0; border-top:1px solid #eee; margin:15px 0;">
+    <form data-form="joinGroup">
+      <label>ID группы: <input type="text" name="groupId" required placeholder="Например: 8x7f2a"></label>
+      <label>Код приглашения (если закрытая): <input type="text" name="inviteCode" placeholder="Необязательно"></label>
+      <button type="submit">Вступить</button>
+    </form>
+    <div data-ui="myGroupsList" style="margin-top:15px;"></div>
+  </section>
+
+  <section>
+    <h3>🏆 Глобальный рейтинг</h3>
+    <div data-ui="globalLeaderboard"><p style="color:#888;">Загрузка...</p></div>
+  </section>
+
+  <section>
+    <h3>📊 Рейтинг текущей группы</h3>
+    <div data-ui="groupLeaderboard"><p style="color:#888;">Вступите в группу или выберите её в списке выше</p></div>
+  </section>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+  import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+  import { getFirestore, collection, addDoc, doc, getDoc, getDocs, updateDoc, deleteDoc, query, where, orderBy, limit, onSnapshot, increment, arrayUnion, arrayRemove, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+  // 🔹 Конфигурация Firebase
+  const firebaseConfig = {
+    apiKey: "AIzaSyAVWkALZWbnfZfrt7-5xg8ufF7NWVxBABM",
+    authDomain: "reading-chellenge-a031e.firebaseapp.com",
+    projectId: "reading-chellenge-a031e",
+    storageBucket: "reading-chellenge-a031e.firebasestorage.app",
+    messagingSenderId: "527539917079",
+    appId: "1:527539917079:web:e72374abf77d65d0b1e752",
+    measurementId: "G-NH1W89NBZP"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+
+  // 🔹 Глобальное состояние
+  const state = { user: null, currentGroupId: null, unsubscribers: [] };
+
+  // 🔹 Утилиты
+  function escapeHtml(text) {
+    const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    return String(text || '').replace(/[&<>"']/g, m => map[m]);
+  }
+
+  function getFormValues(form, fields, options = {}) {
+    const result = {};
+    fields.forEach(f => {
+      const el = form.querySelector(`[name="${f}"]`);
+      let val = el?.value?.trim() || '';
+      if (options.parseNumbers?.includes(f)) val = val ? Number(val) : 0;
+      result[f] = val;
+    });
+    return result;
+  }
+
+  function toggleVisibility(selector, show) {
+    document.querySelectorAll(selector).forEach(el => el.style.display = show ? '' : 'none');
+  }
+
+  function setLoading(form, isLoading) {
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn) { btn.disabled = isLoading; btn.textContent = isLoading ? '⏳ Загрузка...' : 'Отправить'; }
+  }
+
+  function showMessage(text, type = 'info') {
+    if (type === 'error') alert(`⚠️ ${text}`);
+    else if (type === 'success') alert(`✅ ${text}`);
+    else console.log(`ℹ️ ${text}`);
+  }
+
+  // 🔹 Auth Functions
+  async function registerUser(email, password, name, userClass) {
+    try {
+      if (!email || !password || !name || !userClass) throw new Error("Заполните все поля");
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+      await updateDoc(doc(db, "users", cred.user.uid), {
+        name, class: userClass, totalPagesRead: 0, createdAt: new Date().toISOString()
+      });
+      return { success: true };
+    } catch (e) { return { success: false, message: e.message }; }
+  }
+
+  async function loginUser(email, password) {
+    try { await signInWithEmailAndPassword(auth, email, password); return { success: true }; }
+    catch (e) { return { success: false, message: e.message }; }
+  }
+
+  async function logoutUser() { await signOut(auth); }
+
+  // 🔹 Books Functions
+  async function addBook(title, author, totalPages, pagesRead = 0) {
+    try {
+      if (!state.user) throw new Error("Не авторизован");
+      if (!title?.trim() || !author?.trim() || !totalPages || totalPages < 1) throw new Error("Заполните корректно поля");
+      if (pagesRead < 0 || pagesRead > totalPages) throw new Error("Страниц не может быть больше общего кол-ва");
+      
+      const ref = await addDoc(collection(db, "books"), {
+        userId: state.user.uid, title: title.trim(), author: author.trim(),
+        totalPages: Number(totalPages), pagesRead: Number(pagesRead),
+        isFinished: pagesRead >= totalPages, createdAt: new Date().toISOString()
+      });
+      if (pagesRead > 0) await updateUserProgress(state.user.uid, pagesRead);
+      return { success: true, bookId: ref.id };
+    } catch (e) { return { success: false, message: e.message }; }
+  }
+
+  async function updateBookProgress(bookId, newPagesRead) {
+    try {
+      if (!state.user) throw new Error("Не авторизован");
+      // ✅ ИСПРАВЛЕНО: получаем документ напрямую по ID, а не через where("name", ...)
+      const bookRef = doc(db, "books", bookId);
+      const snap = await getDoc(bookRef);
+      if (!snap.exists() || snap.data().userId !== state.user.uid) throw new Error("Книга не найдена");
+      
+      const data = snap.data();
+      if (newPagesRead < 0 || newPagesRead > data.totalPages) throw new Error("Некорректное значение");
+      
+      const delta = newPagesRead - data.pagesRead;
+      await updateDoc(bookRef, {
+        pagesRead: newPagesRead,
+        isFinished: newPagesRead >= data.totalPages,
+        updatedAt: new Date().toISOString()
+      });
+      if (delta !== 0) await updateUserProgress(state.user.uid, delta);
+      return { success: true };
+    } catch (e) { return { success: false, message: e.message }; }
+  }
+
+  async function deleteBook(bookId) {
+    try {
+      if (!state.user) throw new Error("Не авторизован");
+      // ✅ ИСПРАВЛЕНО: тот же подход — getDoc по ID
+      const bookRef = doc(db, "books", bookId);
+      const snap = await getDoc(bookRef);
+      if (!snap.exists() || snap.data().userId !== state.user.uid) throw new Error("Книга не найдена");
+      
+      const pages = snap.data().pagesRead;
+      await deleteDoc(bookRef);
+      if (pages > 0) await updateUserProgress(state.user.uid, -pages);
+      return { success: true };
+    } catch (e) { return { success: false, message: e.message }; }
+  }
+
+  async function updateUserProgress(uid, delta) {
+    await updateDoc(doc(db, "users", uid), { totalPagesRead: increment(delta) });
+  }
+
+  function subscribeToUserBooks(callback) {
+    if (!state.user) { callback([]); return () => {}; }
+    const q = query(collection(db, "books"), where("userId", "==", state.user.uid));
+    return onSnapshot(q, snapshot => {
+      const books = snapshot.docs.map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (a.isFinished === b.isFinished ? 0 : a.isFinished ? 1 : -1) || new Date(b.createdAt) - new Date(a.createdAt));
+      callback(books);
+    }, () => callback([]));
+  }
+
+  // 🔹 Groups Functions
+  async function createGroup(name, type) {
+    try {
+      if (!state.user) throw new Error("Не авторизован");
+      if (!name?.trim()) throw new Error("Введите название");
+      const code = type === 'closed' ? Math.random().toString(36).substring(2, 8).toUpperCase() : null;
+      const ref = await addDoc(collection(db, "groups"), {
+        name: name.trim(), type, createdBy: state.user.uid,
+        members: [state.user.uid], inviteCode: code, memberCount: 1, createdAt: serverTimestamp()
+      });
+      return { success: true, groupId: ref.id, inviteCode: code };
+    } catch (e) { return { success: false, message: e.message }; }
+  }
+
+  async function joinGroup(groupId, inviteCode = null) {
+    try {
+      if (!state.user) throw new Error("Не авторизован");
+      const ref = doc(db, "groups", groupId);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) throw new Error("Группа не найдена");
+      const data = snap.data();
+      if (data.members.includes(state.user.uid)) throw new Error("Вы уже участник");
+      if (data.type === 'closed' && data.inviteCode !== inviteCode?.toUpperCase()) throw new Error("Неверный код");
+      
+      await updateDoc(ref, { members: arrayUnion(state.user.uid), memberCount: (data.memberCount || 1) + 1 });
+      state.currentGroupId = groupId;
+      return { success: true };
+    } catch (e) { return { success: false, message: e.message }; }
+  }
+
+  async function leaveGroup(groupId) {
+    try {
+      if (!state.user) throw new Error("Не авторизован");
+      const ref = doc(db, "groups", groupId);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) throw new Error("Группа не найдена");
+      const data = snap.data();
+      if (data.createdBy === state.user.uid) throw new Error("Создатель не может выйти. Удалите группу вместо этого.");
+      
+      await updateDoc(ref, { members: arrayRemove(state.user.uid), memberCount: (data.memberCount || 1) - 1 });
+      if (state.currentGroupId === groupId) state.currentGroupId = null;
+      return { success: true };
+    } catch (e) { return { success: false, message: e.message }; }
+  }
+
+  function subscribeToUserGroups(callback) {
+    if (!state.user) { callback([]); return () => {}; }
+    const q = query(collection(db, "groups"), where("members", "array-contains", state.user.uid));
+    return onSnapshot(q, s => callback(s.docs.map(d => ({ id: d.id, ...d.data() }))), () => callback([]));
+  }
+
+  // 🔹 Leaderboard Functions
+  function subscribeToGlobalLeaderboard(callback) {
+    const q = query(collection(db, "users"), orderBy("totalPagesRead", "desc"), limit(10));
+    return onSnapshot(q, s => {
+      const list = s.docs.map((d, i) => ({ rank: i + 1, uid: d.id, ...d.data() }));
+      callback(list);
+    }, () => callback([]));
+  }
+
+  function subscribeToGroupLeaderboard(groupId, callback) {
+    if (!groupId) { callback([]); return () => {}; }
+    const ref = doc(db, "groups", groupId);
+    return onSnapshot(ref, async snap => {
+      if (!snap.exists() || !snap.data().members?.length) return callback([]);
+      const members = snap.data().members;
+      const snaps = await Promise.all(members.map(uid => getDoc(doc(db, "users", uid))));
+      const list = snaps
+        .filter(s => s.exists())
+        .map(s => ({ uid: s.id, ...s.data() }))
+        .sort((a, b) => (b.totalPagesRead || 0) - (a.totalPagesRead || 0))
+        .slice(0, 10)
+        .map((u, i) => ({ ...u, rank: i + 1 }));
+      callback(list);
+    });
+  }
+
+  // 🔹 App Controller & UI Rendering
+  function initAuthListener() {
+    onAuthStateChanged(auth, async (user) => {
+      state.user = user;
+      cleanupSubscriptions();
+      if (user) {
+        toggleVisibility('[data-auth="guest"]', false);
+        toggleVisibility('[data-auth="user"]', true);
+        document.querySelector('[data-ui="userName"]').textContent = user.email?.split('@')[0] || "Пользователь";
+        state.unsubscribers.push(subscribeToUserBooks(renderBooks));
+        state.unsubscribers.push(subscribeToUserGroups(renderGroups));
+        state.unsubscribers.push(subscribeToGlobalLeaderboard(renderGlobalLeaderboard));
+        if (state.currentGroupId) {
+          state.unsubscribers.push(subscribeToGroupLeaderboard(state.currentGroupId, renderGroupLeaderboard));
+        }
+      } else {
+        toggleVisibility('[data-auth="guest"]', true);
+        toggleVisibility('[data-auth="user"]', false);
+        state.currentGroupId = null;
+      }
+    });
+  }
+
+  function cleanupSubscriptions() {
+    state.unsubscribers.forEach(fn => typeof fn === 'function' && fn());
+    state.unsubscribers = [];
+  }
+
+  function renderBooks(books) {
+    const el = document.querySelector('[data-ui="booksList"]');
+    if (!books.length) { el.innerHTML = '<p style="color:#888">📭 Пока нет книг</p>'; return; }
+    el.innerHTML = books.map(b => `
+      <div class="book-card" data-book-id="${b.id}">
+        <h4>${escapeHtml(b.title)}</h4>
+        <p style="margin:4px 0;color:#666;font-size:0.9em">${escapeHtml(b.author)}</p>
+        <div class="progress">
+          <span>${b.pagesRead} / ${b.totalPages} стр.</span>
+          <progress value="${b.pagesRead}" max="${b.totalPages}"></progress>
+        </div>
+        <div class="book-actions">
+          <button data-action="updateProgress" data-book-id="${b.id}">📝 Обновить</button>
+          <button data-action="deleteBook" data-book-id="${b.id}" style="background:#e74c3c">🗑️ Удалить</button>
+        </div>
+      </div>`).join('');
+    bindBookActions();
+  }
+
+  function bindBookActions() {
+    document.querySelectorAll('[data-action="updateProgress"]').forEach(btn => btn.onclick = async () => {
+      const id = btn.dataset.bookId;
+      const val = prompt("Сколько страниц прочитано всего?", "0");
+      if (val === null) return;
+      const res = await updateBookProgress(id, Number(val));
+      if (!res.success) showMessage(res.message, "error");
+    });
+    document.querySelectorAll('[data-action="deleteBook"]').forEach(btn => btn.onclick = async () => {
+      if (!confirm("Удалить книгу?")) return;
+      const res = await deleteBook(btn.dataset.bookId);
+      if (!res.success) showMessage(res.message, "error");
+    });
+  }
+
+  function renderGroups(groups) {
+    const el = document.querySelector('[data-ui="myGroupsList"]');
+    if (!groups.length) { el.innerHTML = '<p style="color:#888">👥 Вы не в группах</p>'; return; }
+    el.innerHTML = groups.map(g => `
+      <div class="group-card" data-group-id="${g.id}">
+        <h4>${escapeHtml(g.name)} <span class="badge ${g.type}">${g.type === 'open' ? '🌍 Открытая' : '🔒 Закрытая'}</span></h4>
+        <p style="margin:4px 0">Участников: ${g.memberCount || '?'}</p>
+        <div class="group-actions">
+          <button data-action="selectGroup" data-group-id="${g.id}" ${state.currentGroupId === g.id ? 'disabled' : ''}>
+            ${state.currentGroupId === g.id ? '✅ Активна' : '👁️ Выбрать для рейтинга'}
+          </button>
+          <button data-action="leaveGroup" data-group-id="${g.id}" style="background:#e67e22">🚪 Покинуть</button>
+        </div>
+      </div>`).join('');
+    bindGroupActions();
+  }
+
+  function bindGroupActions() {
+    document.querySelectorAll('[data-action="leaveGroup"]').forEach(btn => btn.onclick = async () => {
+      if (!confirm("Покинуть группу?")) return;
+      const res = await leaveGroup(btn.dataset.groupId);
+      if (res.success) { showMessage("Вы покинули группу", "info"); renderGroups([]); }
+      else showMessage(res.message, "error");
+    });
+    document.querySelectorAll('[data-action="selectGroup"]').forEach(btn => btn.onclick = async () => {
+      state.currentGroupId = btn.dataset.groupId;
+      cleanupSubscriptions();
+      state.unsubscribers.push(subscribeToUserBooks(renderBooks));
+      state.unsubscribers.push(subscribeToUserGroups(renderGroups));
+      state.unsubscribers.push(subscribeToGlobalLeaderboard(renderGlobalLeaderboard));
+      state.unsubscribers.push(subscribeToGroupLeaderboard(state.currentGroupId, renderGroupLeaderboard));
+      renderGroups([]);
+    });
+  }
+
+  function renderGlobalLeaderboard(list) {
+    document.querySelector('[data-ui="globalLeaderboard"]').innerHTML = list.length ? 
+      list.map(u => `<div class="leaderboard-row"><span>#${u.rank} ${escapeHtml(u.name)} (${escapeHtml(u.class)})</span><span>${u.totalPagesRead || 0} 📖</span></div>`).join('') 
+      : '<p style="color:#888">Нет данных</p>';
+  }
+
+  function renderGroupLeaderboard(list) {
+    const el = document.querySelector('[data-ui="groupLeaderboard"]');
+    if (!state.currentGroupId) { el.innerHTML = '<p style="color:#888">Выберите группу</p>'; return; }
+    el.innerHTML = list.length ? 
+      list.map(u => `<div class="leaderboard-row"><span>#${u.rank} ${escapeHtml(u.name)} ${u.uid === state.user?.uid ? '(Вы)' : ''}</span><span>${u.totalPagesRead || 0} 📖</span></div>`).join('')
+      : '<p style="color:#888">Пока нет участников</p>';
+  }
+
+  function bindGlobalUI() {
+    document.querySelector('[data-form="register"]')?.addEventListener('submit', async e => {
+      e.preventDefault(); const form = e.currentTarget; setLoading(form, true);
+      const vals = getFormValues(form, ['email','password','name','userClass']);
+      const res = await registerUser(vals.email, vals.password, vals.name, vals.userClass);
+      setLoading(form, false);
+      if (res.success) { form.reset(); showMessage("Регистрация успешна!", "success"); }
+      else showMessage(res.message, "error");
+    });
+    document.querySelector('[data-form="login"]')?.addEventListener('submit', async e => {
+      e.preventDefault(); const form = e.currentTarget; setLoading(form, true);
+      const vals = getFormValues(form, ['email','password']);
+      const res = await loginUser(vals.email, vals.password);
+      setLoading(form, false);
+      if (!res.success) showMessage(res.message, "error");
+    });
+    document.querySelector('[data-action="logout"]')?.addEventListener('click', logoutUser);
+    document.querySelector('[data-form="addBook"]')?.addEventListener('submit', async e => {
+      e.preventDefault(); const form = e.currentTarget; setLoading(form, true);
+      const vals = getFormValues(form, ['title','author','totalPages','pagesRead'], {parseNumbers:['totalPages','pagesRead']});
+      const res = await addBook(vals.title, vals.author, vals.totalPages, vals.pagesRead);
+      setLoading(form, false);
+      if (res.success) { form.reset(); showMessage("Книга добавлена!", "success"); }
+      else showMessage(res.message, "error");
+    });
+    document.querySelector('[data-form="createGroup"]')?.addEventListener('submit', async e => {
+      e.preventDefault(); const form = e.currentTarget; setLoading(form, true);
+      const vals = getFormValues(form, ['name','type']);
+      const res = await createGroup(vals.name, vals.type);
+      setLoading(form, false);
+      if (res.success) { form.reset(); showMessage(`Группа создана! ${res.inviteCode ? 'Код: ' + res.inviteCode : ''}`, "success"); }
+      else showMessage(res.message, "error");
+    });
+    document.querySelector('[data-form="joinGroup"]')?.addEventListener('submit', async e => {
+      e.preventDefault(); const form = e.currentTarget; setLoading(form, true);
+      const vals = getFormValues(form, ['groupId','inviteCode']);
+      const res = await joinGroup(vals.groupId, vals.inviteCode);
+      setLoading(form, false);
+      if (res.success) { form.reset(); showMessage("Вы в группе!", "success"); renderGroups([]); }
+      else showMessage(res.message, "error");
+    });
+  }
+
+  // 🔹 Запуск
+  document.addEventListener("DOMContentLoaded", () => {
+    console.log("📚 Reading Challenge loaded");
+    bindGlobalUI();
+    initAuthListener();
+  });
+</script>
+</body>
+</html>
